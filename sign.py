@@ -278,7 +278,20 @@ def solve_captcha(page, max_rounds=10):
         _OCR = ddddocr.DdddOcr(show_ad=False)
         log("ddddocr 已加载")
     for r in range(max_rounds):
-        img = page.evaluate(GET_CAPTCHA_JS)
+        try:
+            img = page.evaluate(GET_CAPTCHA_JS)
+        except Exception as e:
+            log("读取验证码图片失败：%s" % str(e)[:100], "!")
+            try:
+                page.wait_for_load_state("domcontentloaded", timeout=10000)
+            except Exception:
+                pass
+            st = probe(page)
+            if st and not st.get("verify") and not st.get("challenge"):
+                log("验证码通过 → %s" % page.url)
+                return True
+            time.sleep(1.0)
+            continue
         if not img:
             log("验证页上找不到验证码图片", "!")
             return False
@@ -436,9 +449,23 @@ def solve_slider(page, max_rounds=4):
         try:
             page.wait_for_selector("#captcha canvas", timeout=15000)
         except Exception:
+            if "waf_slider_verify" not in page.url:
+                log("滑块通过 → %s" % page.url)
+                return True
             return False
         time.sleep(2.0)
-        st = page.evaluate(SLIDER_JS)
+        try:
+            st = page.evaluate(SLIDER_JS)
+        except Exception as e:
+            log("滑块第 %d 轮：读取页面失败（%s）" % (rnd, str(e)[:100]), "!")
+            try:
+                page.wait_for_load_state("domcontentloaded", timeout=10000)
+            except Exception:
+                pass
+            if "waf_slider_verify" not in page.url:
+                log("滑块通过 → %s" % page.url)
+                return True
+            continue
         if not st or st.get("err") or not st.get("block") or not st.get("slider"):
             log("滑块第 %d 轮：DOM 未就绪（%s）" % (rnd, (st or {}).get("err")), "!")
             time.sleep(2)
@@ -462,7 +489,18 @@ def solve_slider(page, max_rounds=4):
             if "waf_slider_verify" not in page.url:
                 log("滑块通过 → %s" % page.url)
                 return True
-            s2 = page.evaluate(SLIDER_JS)
+            try:
+                s2 = page.evaluate(SLIDER_JS)
+            except Exception as e:
+                log("滑块第 %d 轮：读取页面失败（%s）" % (rnd, str(e)[:100]), "!")
+                try:
+                    page.wait_for_load_state("domcontentloaded", timeout=10000)
+                except Exception:
+                    pass
+                if "waf_slider_verify" not in page.url:
+                    log("滑块通过 → %s" % page.url)
+                    return True
+                continue
             if s2 and not s2.get("err") and s2.get("block"):
                 break
         shot(page, "slider_%d" % rnd)
